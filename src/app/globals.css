@@ -1,0 +1,36 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+body {
+  background: #ffffff;
+  color: #171717;
+}
+
+/* Palet Sonivalva */
+.bg-teal-700,
+.bg-teal-600 {
+  background-color: #c6302c !important;
+}
+.hover\:bg-teal-800:hover {
+  background-color: #75151e !important;
+}
+.bg-teal-50,
+.hover\:bg-teal-50:hover {
+  background-color: #fbaed825 !important;
+}
+.text-teal-700,
+.text-teal-800,
+.text-teal-600 {
+  color: #75151e !important;
+}
+.border-teal-700,
+.focus\:border-teal-700:focus {
+  border-color: #c6302c !important;
+}
+.focus\:ring-teal-700\/20:focus {
+  --tw-ring-color: rgb(198 48 44 / 20%) !important;
+}
+.accent-teal-700 {
+  accent-color: #c6302c !important;
+}
