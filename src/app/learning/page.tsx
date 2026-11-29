@@ -231,7 +231,9 @@ export default function LearningPage() {
         const balasan = await kirimPerintah(`RELAY_ON:${lampPoint}`);
         // Firmware lama belum kenal RELAY_ON: pakai SOUND_ON agar suara tetap keluar.
         if (balasan?.startsWith("ERR")) {
-          console.warn("[Manekin] Firmware belum mendukung RELAY_ON; upload ulang firmware.");
+          console.warn(
+            "[Manekin] Firmware belum mendukung RELAY_ON; upload ulang firmware.",
+          );
           await kirimPerintah(`SOUND_ON:${lampPoint}`);
         }
       } else {
@@ -262,16 +264,13 @@ export default function LearningPage() {
     }
   };
 
-  // Klik titik di ilustrasi. Saat sebuah penyakit dipilih dan titik lain
-  // diklik, pindah ke penyakit pertama di titik itu (mis. titik 2 → Pulmonic
-  // Stenosis) lalu putar bunyinya.
+  // Klik titik di ilustrasi. Suara penyakit hanya diputar pada titik asalnya.
+  // Titik lain selalu memakai bunyi jantung normal dan tidak mengubah bunyi yang dipilih.
   const handlePointClick = async (lampPoint: number) => {
     if (isNormalSelected || selectedDisease?.lampPoint === lampPoint) {
       return playPointSound(lampPoint, true);
     }
-    const target = diseases.find((d) => d.lampPoint === lampPoint) ?? null;
-    if (target) setSelectedDisease(target);
-    return playPointSound(lampPoint, true, target ?? selectedDisease);
+    return playPointSound(lampPoint, true, null);
   };
 
   const handleToggleAnatomySound = async () => {

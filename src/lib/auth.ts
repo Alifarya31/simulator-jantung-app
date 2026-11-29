@@ -1,9 +1,23 @@
 import { SignJWT, jwtVerify } from "jose";
 import { cookies } from "next/headers";
 
-const SECRET_KEY = new TextEncoder().encode(
-  process.env.JWT_SECRET || "heart-mannequin-offline-local-secret-key-2026"
-);
+// JWT_SECRET wajib diatur lewat environment variable (Vercel / .env).
+// Fallback hanya untuk `next dev`, tidak pernah dipakai di production.
+let cachedKey: Uint8Array | null = null;
+function getSecretKey(): Uint8Array {
+  if (cachedKey) return cachedKey;
+  const secret = process.env.JWT_SECRET;
+  if (!secret || secret.length < 32) {
+    if (process.env.NODE_ENV === "production") {
+      throw new Error("JWT_SECRET belum diatur (minimal 32 karakter).");
+    }
+    console.warn("JWT_SECRET belum diatur; memakai secret khusus development.");
+    cachedKey = new TextEncoder().encode("dev-only-secret-change-me-dev-only-secret");
+    return cachedKey;
+  }
+  cachedKey = new TextEncoder().encode(secret);
+  return cachedKey;
+}
 
 export const COOKIE_NAME = "admin_session_token";
 
@@ -17,12 +31,12 @@ export async function signAdminToken(payload: AdminTokenPayload): Promise<string
     .setProtectedHeader({ alg: "HS256" })
     .setIssuedAt()
     .setExpirationTime("12h")
-    .sign(SECRET_KEY);
+    .sign(getSecretKey());
 }
 
 export async function verifyAdminToken(token: string): Promise<AdminTokenPayload | null> {
   try {
-    const { payload } = await jwtVerify(token, SECRET_KEY);
+    const { payload } = await jwtVerify(token, getSecretKey());
     if (typeof payload.id === "number" && typeof payload.username === "string") {
       return { id: payload.id, username: payload.username };
     }

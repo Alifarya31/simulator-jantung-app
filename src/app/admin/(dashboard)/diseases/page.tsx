@@ -4,6 +4,7 @@ import React, { useState, useEffect, useCallback, useRef } from "react";
 import { Pencil, Plus, Trash2, Upload } from "lucide-react";
 import DiseaseModal from "@/components/DiseaseModal";
 import type { DiseaseItem } from "@/components/ReportPdfButton";
+import { uploadAudioToBlob } from "@/lib/upload-audio";
 
 export default function AdminDiseasesPage() {
   const [diseases, setDiseases] = useState<DiseaseItem[]>([]);
@@ -162,9 +163,12 @@ function NormalSoundCard() {
     setError("");
     setBusy(true);
     try {
-      const formData = new FormData();
-      formData.append("audioFile", file);
-      const res = await fetch("/api/normal-sound", { method: "POST", body: formData });
+      const uploaded = await uploadAudioToBlob(file, "normal-");
+      const res = await fetch("/api/normal-sound", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(uploaded),
+      });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || `Status ${res.status}`);
       setSound(data);

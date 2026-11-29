@@ -1,25 +1,7 @@
 import { NextResponse } from "next/server";
-import path from "path";
-import { mkdir, writeFile, unlink } from "fs/promises";
 import { prisma } from "@/lib/prisma";
 import { getAdminSession } from "@/lib/auth";
-
-async function removeAudioFile(audioUrl: string) {
-  if (!audioUrl) return;
-  try {
-    const filename = path.basename(audioUrl);
-    const fullPath = path.join(
-      process.cwd(),
-      "public",
-      "uploads",
-      "audio",
-      filename,
-    );
-    await unlink(fullPath);
-  } catch {
-    // Ignore if file already missing
-  }
-}
+import { deleteBlobQuietly, readUploadedAudio } from "@/lib/blob";
 
 export async function PUT(
   request: Request,
@@ -48,7 +30,6 @@ export async function PUT(
     ).trim();
     const symptoms = "-";
     const reportContent = String(formData.get("reportContent") || "").trim();
-    const audioFile = formData.get("audioFile") as File | null;
 
     if (!name || !soundCharacteristic || !symptoms || !reportContent) {
       return NextResponse.json(
@@ -60,23 +41,16 @@ export async function PUT(
     let audioUrl = existing.audioUrl;
     let audioFileName = existing.audioFileName;
 
-    if (audioFile && audioFile.size > 0) {
-      const uploadDir = path.join(process.cwd(), "public", "uploads", "audio");
-      await mkdir(uploadDir, { recursive: true });
-
-      const cleanOriginalName = audioFile.name.replace(/[^a-zA-Z0-9._-]/g, "_");
-      const uniqueName = `${Date.now()}-${cleanOriginalName}`;
-      const targetPath = path.join(uploadDir, uniqueName);
-
-      const arrayBuffer = await audioFile.arrayBuffer();
-      await writeFile(targetPath, Buffer.from(arrayBuffer));
-
-      if (existing.audioUrl) {
-        await removeAudioFile(existing.audioUrl);
-      }
-
-      audioUrl = `/api/audio/${uniqueName}`;
-      audioFileName = audioFile.name;
+    let uploaded;
+    try {
+      uploaded = readUploadedAudio(formData);
+    } catch (e) {
+      return NextResponse.json({ error: (e as Error).message }, { status: 400 });
+    }
+    const replaced = Boolean(uploaded && uploaded.audioUrl !== existing.audioUrl);
+    if (uploaded && replaced) {
+      audioUrl = uploaded.audioUrl;
+      audioFileName = uploaded.audioFileName;
     }
 
     const updated = await prisma.disease.update({
@@ -91,6 +65,9 @@ export async function PUT(
         reportContent,
       },
     });
+
+    // File lama dihapus setelah database sukses diperbarui.
+    if (replaced) await deleteBlobQuietly(existing.audioUrl);
 
     return NextResponse.json({
       message: "Data penyakit berhasil diperbarui.",
@@ -124,11 +101,8 @@ export async function DELETE(
       );
     }
 
-    if (existing.audioUrl) {
-      await removeAudioFile(existing.audioUrl);
-    }
-
     await prisma.disease.delete({ where: { id } });
+    await deleteBlobQuietly(existing.audioUrl);
 
     return NextResponse.json({ message: "Data penyakit berhasil dihapus." });
   } catch (error) {

@@ -1,9 +1,10 @@
 import { NextResponse } from "next/server";
-import path from "path";
-import { mkdir, writeFile } from "fs/promises";
 import { prisma } from "@/lib/prisma";
 import { ensureDefaultData } from "@/lib/seed-helper";
 import { getAdminSession } from "@/lib/auth";
+import { readUploadedAudio } from "@/lib/blob";
+
+export const dynamic = "force-dynamic";
 
 export async function GET() {
   try {
@@ -35,7 +36,6 @@ export async function POST(request: Request) {
       formData.get("soundCharacteristic") || "",
     ).trim();
     const reportContent = String(formData.get("reportContent") || "").trim();
-    const audioFile = formData.get("audioFile") as File | null;
 
     if (!name || !soundCharacteristic || !reportContent) {
       return NextResponse.json(
@@ -46,23 +46,14 @@ export async function POST(request: Request) {
       );
     }
 
-    let audioUrl = "";
-    let audioFileName = "";
-
-    if (audioFile && audioFile.size > 0) {
-      const uploadDir = path.join(process.cwd(), "public", "uploads", "audio");
-      await mkdir(uploadDir, { recursive: true });
-
-      const cleanOriginalName = audioFile.name.replace(/[^a-zA-Z0-9._-]/g, "_");
-      const uniqueName = `${Date.now()}-${cleanOriginalName}`;
-      const targetPath = path.join(uploadDir, uniqueName);
-
-      const arrayBuffer = await audioFile.arrayBuffer();
-      await writeFile(targetPath, Buffer.from(arrayBuffer));
-
-      audioUrl = `/api/audio/${uniqueName}`;
-      audioFileName = audioFile.name;
+    let uploaded;
+    try {
+      uploaded = readUploadedAudio(formData);
+    } catch (e) {
+      return NextResponse.json({ error: (e as Error).message }, { status: 400 });
     }
+    const audioUrl = uploaded?.audioUrl ?? "";
+    const audioFileName = uploaded?.audioFileName ?? "";
 
     const disease = await prisma.disease.create({
       data: {

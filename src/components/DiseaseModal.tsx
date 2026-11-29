@@ -4,6 +4,7 @@ import React, { useState, useEffect, useRef } from "react";
 import { X } from "lucide-react";
 import { LAMP_POINTS } from "@/lib/constants";
 import type { DiseaseItem } from "./ReportPdfButton";
+import { uploadAudioToBlob } from "@/lib/upload-audio";
 
 const inputClass =
   "w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-slate-900 outline-none focus:border-teal-700 focus:ring-2 focus:ring-teal-700/20";
@@ -81,7 +82,10 @@ export default function DiseaseModal({
       formData.append("soundCharacteristic", soundCharacteristic);
       formData.append("reportContent", reportContent);
       if (audioFile) {
-        formData.append("audioFile", audioFile);
+        // Unggah langsung ke Vercel Blob, lalu kirim URL-nya ke API.
+        const uploaded = await uploadAudioToBlob(audioFile);
+        formData.append("audioUrl", uploaded.audioUrl);
+        formData.append("audioFileName", uploaded.audioFileName);
       }
 
       const url = initialData
@@ -103,8 +107,12 @@ export default function DiseaseModal({
 
       onSaved();
       onClose();
-    } catch {
-      setError("Gagal terhubung ke server lokal.");
+    } catch (err) {
+      setError(
+        err instanceof Error && err.message
+          ? `Gagal menyimpan: ${err.message}`
+          : "Gagal terhubung ke server.",
+      );
     } finally {
       setLoading(false);
     }

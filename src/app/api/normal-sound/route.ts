@@ -1,68 +1,71 @@
 import { NextResponse } from "next/server";
-import path from "path";
-import { mkdir, readdir, unlink, writeFile } from "fs/promises";
+import { prisma } from "@/lib/prisma";
 import { getAdminSession } from "@/lib/auth";
+import { deleteBlobQuietly, isBlobUrl } from "@/lib/blob";
 
-// Suara Jantung Normal disimpan sebagai satu file berawalan "normal-" di folder
-// upload yang sama dengan rekaman penyakit (dilayani lewat /api/audio/...).
-const PREFIX = "normal-";
-const uploadDir = () => path.join(process.cwd(), "public", "uploads", "audio");
+export const dynamic = "force-dynamic";
 
-async function findNormalFile(): Promise<string | null> {
-  try {
-    const files = await readdir(uploadDir());
-    return files.find((f) => f.startsWith(PREFIX)) ?? null;
-  } catch {
-    return null;
-  }
+// Suara Jantung Normal: file ada di Vercel Blob, URL & nama aslinya disimpan
+// di tabel AppSetting.
+const URL_KEY = "normalAudioUrl";
+const NAME_KEY = "normalAudioFileName";
+
+async function readNormalSound() {
+  const rows = await prisma.appSetting.findMany({
+    where: { key: { in: [URL_KEY, NAME_KEY] } },
+  });
+  const get = (key: string) => rows.find((r) => r.key === key)?.value ?? "";
+  return { audioUrl: get(URL_KEY), audioFileName: get(NAME_KEY) };
 }
 
-function toResponse(file: string | null) {
-  if (!file) return { audioUrl: "", audioFileName: "" };
-  // Format nama: normal-<timestamp>-<nama asli>
-  const original = file.slice(PREFIX.length).replace(/^\d+-/, "");
-  return { audioUrl: `/api/audio/${file}`, audioFileName: original };
-}
-
-async function removeExisting() {
-  const files = await readdir(uploadDir()).catch(() => [] as string[]);
-  await Promise.all(
-    files
-      .filter((f) => f.startsWith(PREFIX))
-      .map((f) => unlink(path.join(uploadDir(), f)).catch(() => {})),
-  );
+async function writeNormalSound(audioUrl: string, audioFileName: string) {
+  await prisma.$transaction([
+    prisma.appSetting.upsert({
+      where: { key: URL_KEY },
+      update: { value: audioUrl },
+      create: { key: URL_KEY, value: audioUrl },
+    }),
+    prisma.appSetting.upsert({
+      where: { key: NAME_KEY },
+      update: { value: audioFileName },
+      create: { key: NAME_KEY, value: audioFileName },
+    }),
+  ]);
 }
 
 export async function GET() {
-  return NextResponse.json(toResponse(await findNormalFile()));
+  try {
+    return NextResponse.json(await readNormalSound());
+  } catch (error) {
+    console.error("GET /api/normal-sound error:", error);
+    return NextResponse.json({ audioUrl: "", audioFileName: "" });
+  }
 }
 
+// Body JSON: { audioUrl, audioFileName } — file sudah diunggah browser ke Blob.
 export async function POST(request: Request) {
   const session = await getAdminSession();
   if (!session) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
   try {
-    const formData = await request.formData();
-    const audioFile = formData.get("audioFile") as File | null;
-    if (!audioFile || audioFile.size === 0) {
+    const body = await request.json();
+    const audioUrl = String(body.audioUrl || "").trim();
+    const audioFileName = String(body.audioFileName || "").trim() || "normal";
+    if (!audioUrl || !isBlobUrl(audioUrl)) {
       return NextResponse.json(
         { error: "Pilih file audio terlebih dahulu." },
         { status: 400 },
       );
     }
 
-    await mkdir(uploadDir(), { recursive: true });
-    await removeExisting();
+    const previous = await readNormalSound();
+    await writeNormalSound(audioUrl, audioFileName);
+    if (previous.audioUrl !== audioUrl) {
+      await deleteBlobQuietly(previous.audioUrl);
+    }
 
-    const cleanName = audioFile.name.replace(/[^a-zA-Z0-9._-]/g, "_");
-    const fileName = `${PREFIX}${Date.now()}-${cleanName}`;
-    await writeFile(
-      path.join(uploadDir(), fileName),
-      Buffer.from(await audioFile.arrayBuffer()),
-    );
-
-    return NextResponse.json(toResponse(fileName), { status: 201 });
+    return NextResponse.json({ audioUrl, audioFileName }, { status: 201 });
   } catch (error) {
     console.error("POST /api/normal-sound error:", error);
     return NextResponse.json(
@@ -77,6 +80,16 @@ export async function DELETE() {
   if (!session) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
-  await removeExisting();
-  return NextResponse.json(toResponse(null));
+  try {
+    const previous = await readNormalSound();
+    await writeNormalSound("", "");
+    await deleteBlobQuietly(previous.audioUrl);
+    return NextResponse.json({ audioUrl: "", audioFileName: "" });
+  } catch (error) {
+    console.error("DELETE /api/normal-sound error:", error);
+    return NextResponse.json(
+      { error: "Gagal menghapus suara jantung normal." },
+      { status: 500 },
+    );
+  }
 }

@@ -2,6 +2,8 @@ import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { ensureDefaultData } from "@/lib/seed-helper";
 
+export const dynamic = "force-dynamic";
+
 export async function GET(request: Request) {
   try {
     await ensureDefaultData();
@@ -15,9 +17,9 @@ export async function GET(request: Request) {
 
     if (search) {
       whereClause.OR = [
-        { name: { contains: search } },
-        { nim: { contains: search } },
-        { university: { contains: search } },
+        { name: { contains: search, mode: "insensitive" } },
+        { nim: { contains: search, mode: "insensitive" } },
+        { university: { contains: search, mode: "insensitive" } },
       ];
     }
 
